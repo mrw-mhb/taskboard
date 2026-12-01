@@ -13,6 +13,14 @@ app.get('/', (req, res) => {
 app.get('/healthz', (req, res) => {
     res.status(200).json({ status: 'ok' });
 });
+app.get('/readyz', async (req, res) => {
+    try {
+        await pool.query('SELECT 1');
+        res.status(200).json({ status: 'ready' });
+    } catch (error) {
+        res.status(503).json({ status: 'not ready' });
+    }
+});
 
 app.listen(PORT, '0.0.0.0', () => {
     console.log(`TaskBoard démarre sur le port ${PORT}`);
