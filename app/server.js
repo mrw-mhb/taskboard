@@ -1,5 +1,5 @@
 const express = require('express');
-
+const pool = require('./db');
 const app = express();
 
 const PORT = process.env.APP_PORT; //port récupéré depuis une var d'environnement et non codé en dur
