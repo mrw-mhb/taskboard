@@ -1,13 +1,32 @@
 const express = require('express');
 const pool = require('./db');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
 const app = express();
 
 const PORT = process.env.APP_PORT; //port récupéré depuis une var d'environnement et non codé en dur
 
 app.use(express.json());
-
+app.use(express.static(
+    path.join(__dirname, 'public'),
+    { index: false }
+));
 app.get('/', (req, res) => {
-    res.send('Bienvenue sur TaskBoard !');
+    const hostname = process.env.HOSTNAME || os.hostname();
+
+    const safeHostname = hostname.replace(
+        /[^a-zA-Z0-9._-]/g, '_'
+    );
+
+    const html = fs.readFileSync(
+        path.join(__dirname, 'public', 'index.html'),
+        'utf8'
+    );
+
+    res.set('Cache-Control', 'no-store');
+
+    res.send(html.replace('__POD_NAME__', safeHostname));
 });
 
 app.get('/healthz', (req, res) => {
