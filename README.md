@@ -6,9 +6,11 @@ Projet Docker/Kubernetes, groupe 3
 
 ## 1. Présentation du projet
 
-TaskBoard est une application web de gestion de tâches développée dans le cadre du projet Docker et Kubernetes.
+TaskBoard est une application web de gestion de tâches développée dans le cadre du module Docker & Kubernetes.
 
-L'objectif du projet est de concevoir, conteneuriser et déployer une application web capable de résister aux interruptions de service, tout en garantissant la persistance des données et la sécurité de la configuration.
+L'objectif du projet est de concevoir, conteneuriser et orchestrer une application web et sa base de données de manière reproductible, configurable, sécurisée et résiliente.
+
+L'application doit rester accessible malgré le remplacement de ses Pods, garantir la persistance des données et ne contenir aucun mot de passe codé en dur.
 
 ### Fonctionnalités
 
@@ -16,7 +18,7 @@ L'objectif du projet est de concevoir, conteneuriser et déployer une applicatio
 - Consultation de la liste des tâches.
 - Modification du statut d'une tâche.
 - Suppression d'une tâche.
-- Affichage du nombre total de tâches, des tâches terminées et des tâches restantes.
+- Affichage du nombre total de tâches, des tâches terminées et restantes.
 - Affichage du nom de l'instance ayant servi la page.
 
 ## 2. Technologies utilisées
@@ -28,13 +30,16 @@ L'objectif du projet est de concevoir, conteneuriser et déployer une applicatio
 | HTML, CSS, JavaScript | Interface utilisateur |
 | PostgreSQL | Stockage des tâches |
 | pg | Communication entre Node.js et PostgreSQL |
-| Docker | Conteneurisation de l'application |
-| Docker Compose | Déploiement local des conteneurs |
-| Kubernetes / Minikube | Orchestration des conteneurs |
+| Docker | Conteneurisation |
+| Docker Compose | Déploiement local |
+| Kubernetes | Orchestration des conteneurs |
+| Minikube | Cluster Kubernetes local |
 | Trivy | Analyse des vulnérabilités |
 | Git / GitHub | Gestion des versions et collaboration |
 
-## 3. Architecture de l'application
+## 3. Architecture du projet
+
+### 3.1. Architecture applicative
 
 L'application repose sur deux composants principaux :
 
@@ -45,9 +50,86 @@ Le frontend communique avec le backend via une API REST. Le backend communique a
 
 L'application web est stateless : aucune tâche n'est stockée localement dans le conteneur web. Toutes les données sont enregistrées dans PostgreSQL.
 
-Cette architecture permet de déployer plusieurs instances de l'application web partageant la même base de données.
+Cette architecture permet à plusieurs instances de l'application de partager les mêmes données et d'être remplacées indépendamment.
 
-### Structure des fichiers de l'application
+### 3.2. Architecture cible Kubernetes
+
+L'architecture cible respecte les conventions de nommage définies dans le sujet du projet.
+
+| Ressource | Nom | Configuration |
+|---|---|---|
+| Namespace | taskboard | Espace dédié au projet |
+| Deployment | web | Minimum 2 réplicas |
+| Service web | web | NodePort 30080 ou LoadBalancer |
+| StatefulSet | db | 1 réplica |
+| Service PostgreSQL | db | ClusterIP, port 5432 |
+| ConfigMap | web-config | Configuration non sensible |
+| Secret | db-credentials | Mot de passe PostgreSQL |
+| ConfigMap SQL | db-init | Initialisation de la base |
+| Stockage persistant | db-data | PVC d'au moins 1 Gi |
+| Ingress (bonus) | À configurer | taskboard.local |
+
+Le nom effectif du PVC peut être généré automatiquement par le StatefulSet à partir de son volumeClaimTemplate.
+
+### 3.3. Labels Kubernetes
+
+Les ressources Kubernetes utilisent des labels cohérents afin de permettre leur identification et leur sélection.
+
+Pour les Pods web :
+
+```yaml
+labels:
+  app: taskboard
+  tier: web
+```
+
+Pour les Pods PostgreSQL :
+
+```yaml
+labels:
+  app: taskboard
+  tier: db
+```
+
+Les selectors des Services, des contrôleurs et de la NetworkPolicy doivent correspondre aux labels des Pods concernés.
+
+### 3.4. Schéma de l'architecture cible
+
+```mermaid
+flowchart TD
+    U["Navigateur"]
+    S["Service web - NodePort 30080"]
+    W["Deployment web - 2 réplicas"]
+    P1["Pod web 1"]
+    P2["Pod web 2"]
+    DB["Service db - ClusterIP 5432"]
+    ST["StatefulSet db - 1 réplica"]
+    P["Pod db-0"]
+    V["PVC db-data - minimum 1 Gi"]
+    C["ConfigMap web-config"]
+    K["Secret db-credentials"]
+    I["ConfigMap db-init"]
+
+    U --> S
+    W -.-> P1
+    W -.-> P2
+    S --> P1
+    S --> P2
+    P1 --> DB
+    P2 --> DB
+    DB --> P
+    ST -.-> P
+    P --- V
+    C -.-> P1
+    C -.-> P2
+    C -.-> P
+    K -.-> P1
+    K -.-> P2
+    K -.-> P
+    I -.-> P
+```
+
+### 3.5. Arborescence cible du dépôt
 
 ```text
 taskboard/
@@ -64,29 +146,47 @@ taskboard/
 │   └── .dockerignore
 ├── db/
 │   └── init.sql
+├── k8s/
+│   ├── 00-namespace.yaml
+│   ├── 10-configmap.yaml
+│   ├── 11-secret.example.yaml
+│   ├── 12-db-init-configmap.yaml
+│   ├── 20-db-statefulset.yaml
+│   ├── 21-db-service.yaml
+│   ├── 30-web-deployment.yaml
+│   ├── 31-web-service.yaml
+│   └── 40-ingress.yaml
 ├── docs/
+│   ├── architecture.png
 │   ├── trivy-scan-initial.txt
 │   ├── trivy-scan-final.txt
-│   └── trivy-scan-v1.1.0.txt
+│   ├── trivy-scan-v1.1.0.txt
+│   └── rapport.pdf
 ├── compose.yaml
 ├── .env.example
 ├── .gitignore
 └── README.md
 ```
 
-Les manifestes Kubernetes sont regroupés dans le dossier `k8s/`.
+Le dossier k8s/ et les livrables collectifs seront complétés lors de l'intégration des différentes contributions.
 
-## 4. Prérequis
+Le fichier 40-ingress.yaml correspond à une fonctionnalité bonus.
 
-Pour le déploiement local, les outils suivants sont nécessaires :
+Le véritable fichier Secret ainsi que le fichier .env ne doivent pas être versionnés.
+
+## 4. Prérequis et versions
+
+### 4.1. Prérequis pour le déploiement local
 
 - Git
 - Docker Desktop ou Docker Engine
 - Docker Compose v2
 
-Node.js et npm sont nécessaires uniquement pour le développement hors conteneur. Ils ne sont pas requis sur la machine hôte pour le lancement avec Docker Compose.
+Node.js et npm sont uniquement nécessaires pour le développement hors conteneur.
 
-### Versions utilisées lors du développement
+Ils ne sont pas nécessaires sur la machine hôte pour exécuter l'application avec Docker Compose.
+
+### 4.2. Versions utilisées pour le développement
 
 | Outil | Version |
 |---|---|
@@ -98,8 +198,11 @@ Node.js et npm sont nécessaires uniquement pour le développement hors conteneu
 | Image Docker Node.js | node:24-alpine |
 | Image Docker PostgreSQL | postgres:16-alpine |
 | Trivy | 0.77.0 |
+| Minikube | À compléter après intégration |
+| kubectl | À compléter après intégration |
+| Kubernetes | À compléter après intégration |
 
-Les versions installées peuvent être vérifiées avec les commandes suivantes :
+Les versions installées peuvent être vérifiées avec :
 
 ```bash
 git --version
@@ -109,52 +212,124 @@ docker --version
 docker compose version
 ```
 
-## 5. Configuration de l'application
+Pour l'environnement Kubernetes :
 
-La configuration de l'application est externalisée à l'aide de variables d'environnement.
+```bash
+minikube version
+kubectl version
+docker version
+```
 
-| Variable | Description |
-|---|---|
-| APP_PORT | Port de l'application web |
-| DB_HOST | Adresse du serveur PostgreSQL |
-| DB_PORT | Port de PostgreSQL |
-| DB_NAME | Nom de la base de données |
-| DB_USER | Utilisateur PostgreSQL |
-| DB_PASSWORD | Mot de passe PostgreSQL |
+La version mineure de kubectl doit être compatible avec celle du cluster Kubernetes, conformément aux consignes du sujet.
 
-Aucun mot de passe n'est codé en dur dans le code source, le Dockerfile ou le fichier compose.yaml.
+## 5. Configuration de l'application (APP-3)
 
-Le fichier `.env.example` fournit un modèle de configuration pour le déploiement local.
+Toute la configuration de l'application est externalisée à l'aide des six variables d'environnement imposées dans le cahier des charges.
 
-Le fichier `.env`, contenant les véritables valeurs de configuration, est exclu du dépôt Git grâce au fichier `.gitignore`.
-
-## 6. API REST
-
-L'application dispose d'une API REST permettant de réaliser les opérations CRUD (Create, Read, Update, Delete).
-
-| Méthode HTTP | Route | Description |
+| Variable | Description | Valeur de référence |
 |---|---|---|
-| GET | /api/tasks | Récupérer toutes les tâches |
-| POST | /api/tasks | Créer une tâche |
-| PATCH | /api/tasks/:id | Modifier le statut d'une tâche |
-| DELETE | /api/tasks/:id | Supprimer une tâche |
+| APP_PORT | Port de l'application web | 3000 |
+| DB_HOST | Adresse du serveur PostgreSQL | db |
+| DB_PORT | Port PostgreSQL | 5432 |
+| DB_NAME | Nom de la base | taskboard |
+| DB_USER | Utilisateur PostgreSQL | taskboard_user |
+| DB_PASSWORD | Mot de passe PostgreSQL | À définir |
 
-### Structure d'une tâche
+Aucune de ces valeurs de configuration n'est codée en dur dans le code applicatif.
 
-Chaque tâche possède les attributs suivants :
+Le fichier .env.example fournit un modèle de configuration pour le développement local.
+
+Le fichier .env contenant les véritables paramètres est exclu du dépôt Git grâce au fichier .gitignore.
+
+Sur Kubernetes :
+
+- Les variables non sensibles proviennent de la ConfigMap web-config.
+- Le mot de passe provient du Secret db-credentials.
+- DB_HOST correspond au nom du Service PostgreSQL : db.
+
+Le conteneur PostgreSQL utilise les variables suivantes :
+
+| Variable applicative | Variable PostgreSQL |
+|---|---|
+| DB_NAME | POSTGRES_DB |
+| DB_USER | POSTGRES_USER |
+| DB_PASSWORD | POSTGRES_PASSWORD |
+
+Les deux composants doivent utiliser les mêmes valeurs afin de garantir la connexion entre le backend et PostgreSQL.
+
+## 6. Application web et API REST
+
+### 6.1. Structure d'une tâche (APP-1)
+
+La table tasks possède les attributs suivants :
 
 | Attribut | Type | Description |
 |---|---|---|
-| id | INTEGER | Identifiant unique |
-| titre | VARCHAR(255) | Titre de la tâche |
-| terminee | BOOLEAN | Statut de la tâche |
-| date_creation | TIMESTAMP | Date de création |
+| id | SERIAL PRIMARY KEY | Identifiant unique |
+| titre | VARCHAR(255) NOT NULL | Titre de la tâche |
+| terminee | BOOLEAN NOT NULL | Statut, FALSE par défaut |
+| date_creation | TIMESTAMP NOT NULL | Date de création automatique |
 
-Les données reçues sont validées par le backend.
+Le schéma SQL utilisé est :
 
-Les requêtes SQL sont paramétrées afin de prévenir les injections SQL.
+```sql
+CREATE TABLE IF NOT EXISTS tasks (
+    id SERIAL PRIMARY KEY,
+    titre VARCHAR(255) NOT NULL,
+    terminee BOOLEAN NOT NULL DEFAULT FALSE,
+    date_creation TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
 
-### Routes de santé
+### 6.2. Opérations CRUD (APP-2)
+
+L'application possède une API REST permettant de réaliser les opérations Create, Read, Update et Delete.
+
+| Méthode HTTP | Route | Description |
+|---|---|---|
+| GET | / | Interface web |
+| GET | /api/tasks | Récupérer les tâches |
+| POST | /api/tasks | Créer une tâche |
+| PATCH | /api/tasks/:id | Modifier le statut |
+| DELETE | /api/tasks/:id | Supprimer une tâche |
+
+Les données reçues sont validées côté serveur.
+
+Les requêtes SQL sont paramétrées afin de réduire le risque d'injection SQL.
+
+### 6.3. Exemples d'utilisation de l'API
+
+Afficher les tâches :
+
+```bash
+curl -i http://localhost:3000/api/tasks
+```
+
+Créer une tâche :
+
+```bash
+curl -i -X POST http://localhost:3000/api/tasks \
+  -H "Content-Type: application/json" \
+  -d '{"titre":"Tester TaskBoard"}'
+```
+
+Marquer une tâche comme terminée :
+
+```bash
+curl -i -X PATCH http://localhost:3000/api/tasks/1 \
+  -H "Content-Type: application/json" \
+  -d '{"terminee":true}'
+```
+
+Supprimer une tâche :
+
+```bash
+curl -i -X DELETE http://localhost:3000/api/tasks/1
+```
+
+Remplacer l'identifiant 1 par celui de la tâche réellement créée.
+
+### 6.4. Routes de santé (APP-4 et APP-5)
 
 | Route | Code HTTP | Description |
 |---|---|---|
@@ -162,32 +337,38 @@ Les requêtes SQL sont paramétrées afin de prévenir les injections SQL.
 | /readyz | 200 | PostgreSQL est accessible |
 | /readyz | 503 | PostgreSQL est indisponible |
 
-La route `/healthz` est indépendante de la base de données. Elle permet de vérifier que le serveur web est toujours en fonctionnement.
+La route /healthz vérifie le fonctionnement du processus web sans interroger la base de données.
 
-La route `/readyz` exécute une requête SQL `SELECT 1` afin de vérifier que PostgreSQL répond correctement.
+La route /readyz exécute une requête SQL SELECT 1 afin de vérifier que PostgreSQL répond correctement.
 
-Cette distinction permet d'éviter le redémarrage inutile des conteneurs web lors d'une interruption temporaire de PostgreSQL.
+Sur Kubernetes :
 
-## 7. Conteneurisation Docker
+- /healthz est utilisée par la livenessProbe.
+- /readyz est utilisée par la readinessProbe.
+
+Cette distinction permet d'éviter les redémarrages inutiles des Pods web lorsque PostgreSQL devient temporairement indisponible.
+
+## 7. Conteneurisation Docker (DOC-1 à DOC-6)
 
 ### 7.1. Dockerfile multi-stage
 
-L'application utilise un Dockerfile multi-stage composé de deux étapes :
+Le Dockerfile repose sur l'image officielle légère et versionnée node:24-alpine.
 
-1. **Build** : installation des dépendances avec la commande `npm ci --omit=dev`.
-2. **Runtime** : copie des dépendances et du code nécessaire à l'exécution de l'application.
+La construction comporte deux étapes :
 
-L'image de base officielle `node:24-alpine` a été choisie pour sa légèreté.
+1. **Build** : installation reproductible des dépendances de production avec npm ci --omit=dev.
+2. **Runtime** : copie du code source et des dépendances nécessaires à l'exécution.
 
 Les mesures de sécurité suivantes sont appliquées :
 
-- Utilisation d'une image de base officielle et versionnée, sans tag `latest`.
+- Utilisation d'une image officielle versionnée, sans tag latest.
+- Construction multi-stage.
 - Exécution avec un utilisateur non-root (UID et GID 1000).
 - Mise à jour des paquets système Alpine.
-- Suppression de npm et Yarn dans l'image finale.
-- Exclusion des fichiers sensibles grâce au `.dockerignore`.
+- Suppression de npm et Yarn de l'environnement final d'exécution.
+- Exclusion des fichiers sensibles et inutiles grâce au .dockerignore.
 - Absence de secrets dans les instructions de construction.
-- Installation reproductible des dépendances grâce au fichier `package-lock.json`.
+- Utilisation du package-lock.json pour garantir les versions des dépendances.
 
 ### 7.2. Construction de l'image Docker
 
@@ -205,24 +386,30 @@ Pour vérifier les images disponibles :
 docker images taskboard-web
 ```
 
-### 7.3. Images publiées sur Docker Hub
+Pour reconstruire l'image en récupérant les mises à jour disponibles de l'image de base :
 
-Les deux versions de l'application sont disponibles sur Docker Hub :
+```bash
+docker build --pull --no-cache -t taskboard-web:1.1.0 ./app
+```
 
-- `askwenda08/taskboard-web:1.0.0`
-- `askwenda08/taskboard-web:1.1.0`
+### 7.3. Images Docker Hub (DOC-5)
+
+Les deux versions prévues pour le déploiement sont :
+
+- askwenda08/taskboard-web:1.0.0
+- askwenda08/taskboard-web:1.1.0
 
 Dépôt Docker Hub :
 
-https://hub.docker.com/r/askwenda08/taskboard-web
+https://hub.docker.com/r/askwenda08/taskboard-web/tags
 
-Téléchargement de la version initiale :
+Télécharger la version initiale :
 
 ```bash
 docker pull askwenda08/taskboard-web:1.0.0
 ```
 
-Téléchargement de la deuxième version :
+Télécharger la deuxième version :
 
 ```bash
 docker pull askwenda08/taskboard-web:1.1.0
@@ -232,24 +419,34 @@ docker pull askwenda08/taskboard-web:1.1.0
 
 | Version | Description |
 |---|---|
-| 1.0.0 | Version initiale fonctionnelle et sécurisée |
-| 1.1.0 | Modification de l'en-tête et ajout d'un badge de version |
+| 1.0.0 | Version initiale fonctionnelle et optimisée |
+| 1.1.0 | Nouvel en-tête et badge de version |
 
-La version 1.1.0 permet de visualiser le Rolling Update lors du test T9 sur Kubernetes.
+La version 1.1.0 permet de visualiser le Rolling Update demandé lors du test T9.
 
-Les fonctionnalités, les routes de santé et la structure de la base de données restent identiques entre les deux versions.
+Les fonctionnalités, les routes de santé et la structure de la base restent identiques entre les deux versions.
 
-## 8. Déploiement local avec Docker Compose
+Le déploiement Kubernetes initial utilise la version 1.0.0.
 
-### 8.1. Préparation de la configuration
+La version 1.1.0 est utilisée pour démontrer la mise à jour progressive.
 
-Depuis la racine du dépôt, copier le fichier de configuration :
+Les tags publiés doivent être conservés distincts et ne doivent pas être écrasés par une autre version du code.
+
+## 8. Déploiement local avec Docker Compose (DOC-6)
+
+### 8.1. Récupération du projet
+
+Cloner le dépôt GitHub puis se placer à la racine du projet taskboard.
+
+### 8.2. Préparation de la configuration
+
+Lors de la première installation, copier le modèle de configuration :
 
 ```bash
 cp .env.example .env
 ```
 
-Le fichier `.env` doit contenir les variables suivantes :
+Le fichier .env doit contenir :
 
 ```dotenv
 APP_PORT=3000
@@ -261,19 +458,21 @@ DB_USER=taskboard_user
 DB_PASSWORD=
 ```
 
-Renseigner un mot de passe PostgreSQL après `DB_PASSWORD=` avant de démarrer l'application.
+Renseigner un mot de passe PostgreSQL après DB_PASSWORD= avant de lancer l'application.
 
-Ne jamais publier le fichier `.env` sur GitHub.
+Ne jamais publier le fichier .env sur GitHub.
 
-### 8.2. Démarrage des services
+Si un volume PostgreSQL a déjà été initialisé, conserver les identifiants correspondant à cette base. Modifier le fichier .env ne modifie pas automatiquement le mot de passe d'un utilisateur PostgreSQL existant.
 
-Vérifier la configuration Docker Compose :
+### 8.3. Démarrage des services
+
+Vérifier la configuration :
 
 ```bash
 docker compose config --quiet
 ```
 
-Construire et démarrer les conteneurs :
+Construire et démarrer les services :
 
 ```bash
 docker compose up --build -d
@@ -282,17 +481,17 @@ docker compose up --build -d
 Docker Compose assure automatiquement :
 
 - La construction de l'image web.
-- Le démarrage de PostgreSQL.
+- Le démarrage du conteneur PostgreSQL.
 - La création du réseau de communication.
 - La création du volume persistant.
 - L'initialisation de la base de données.
-- L'attente de la disponibilité de PostgreSQL avant le démarrage initial de l'application web.
+- L'attente de la disponibilité de PostgreSQL avant le démarrage initial du web.
 
-La base de données communique avec l'application via le nom de service `db` sur le réseau Docker interne.
+Le fichier compose.yaml utilise le tag local taskboard-web:1.1.0, correspondant au code source actuel.
 
-Le port PostgreSQL n'est pas exposé sur la machine hôte.
+Seul le port de l'application web est publié sur la machine hôte. PostgreSQL est accessible via le réseau interne de Docker Compose.
 
-### 8.3. Vérification des conteneurs
+### 8.4. Vérification des conteneurs
 
 ```bash
 docker compose ps
@@ -307,41 +506,38 @@ docker compose logs web
 docker compose logs db
 ```
 
-### 8.4. Accès à l'application
+### 8.5. Accès à l'application
 
-L'interface web est accessible à l'adresse suivante :
+L'application est accessible depuis le navigateur :
 
 http://localhost:3000
 
-Les routes de santé sont accessibles aux adresses suivantes :
-
-- http://localhost:3000/healthz
-- http://localhost:3000/readyz
-
-Elles peuvent également être testées depuis un terminal :
+Vérification des routes de santé :
 
 ```bash
 curl -i http://localhost:3000/healthz
 curl -i http://localhost:3000/readyz
 ```
 
-Lorsque les deux services fonctionnent correctement, ces routes renvoient un code HTTP 200.
+Lorsque les deux services fonctionnent correctement, les deux routes renvoient HTTP 200.
 
-### 8.5. Initialisation de la base de données
+### 8.6. Initialisation PostgreSQL
 
-Le fichier `db/init.sql` permet de créer automatiquement la table `tasks` et d'insérer trois tâches d'exemple.
+Le fichier db/init.sql permet de créer automatiquement la table tasks et d'insérer trois tâches d'exemple.
 
-Il est monté dans le répertoire `/docker-entrypoint-initdb.d/` du conteneur PostgreSQL.
+Ce fichier est monté en lecture seule dans le répertoire /docker-entrypoint-initdb.d/ du conteneur PostgreSQL.
 
 Le script est exécuté lors de la première initialisation de la base de données, lorsque le volume est vide.
 
-### 8.6. Test de persistance des données
+Lors du déploiement Kubernetes, le même schéma SQL doit être fourni via la ConfigMap db-init conformément à DB-5.
 
-Les données PostgreSQL sont stockées dans un volume Docker nommé `postgres_data`.
+### 8.7. Test local de persistance
 
-Pour vérifier la persistance :
+Les données PostgreSQL sont stockées dans un volume Docker nommé postgres_data.
 
-1. Créer une tâche dans l'application.
+Procédure :
+
+1. Créer une nouvelle tâche dans l'application.
 2. Arrêter et supprimer les conteneurs.
 3. Recréer les conteneurs.
 4. Vérifier que la tâche est toujours présente.
@@ -351,11 +547,13 @@ docker compose down
 docker compose up -d
 ```
 
-Les données restent disponibles après la suppression et la recréation des conteneurs grâce au volume persistant.
+Le volume PostgreSQL est conservé, ce qui doit permettre de retrouver les données après la recréation des conteneurs.
 
-### 8.7. Simulation d'une panne PostgreSQL
+Ce test local prépare le scénario T4 sur Kubernetes.
 
-Arrêter uniquement le service PostgreSQL :
+### 8.8. Simulation locale d'une panne PostgreSQL
+
+Arrêter uniquement PostgreSQL :
 
 ```bash
 docker compose stop db
@@ -370,8 +568,8 @@ curl -i http://localhost:3000/readyz
 
 Résultats attendus :
 
-- `/healthz` : HTTP 200 OK.
-- `/readyz` : HTTP 503 Service Unavailable.
+- /healthz : HTTP 200 OK.
+- /readyz : HTTP 503 Service Unavailable.
 
 Redémarrer PostgreSQL :
 
@@ -379,26 +577,26 @@ Redémarrer PostgreSQL :
 docker compose start db
 ```
 
-Attendre que PostgreSQL soit disponible, puis vérifier de nouveau les routes de santé :
+Lorsque PostgreSQL est de nouveau disponible :
 
 ```bash
 curl -i http://localhost:3000/healthz
 curl -i http://localhost:3000/readyz
 ```
 
-Résultats attendus :
-
 | État de PostgreSQL | /healthz | /readyz |
-|---|---|---|
+|---|---:|---:|
 | Disponible | 200 | 200 |
 | Arrêté | 200 | 503 |
 | Redémarré et disponible | 200 | 200 |
 
-L'application rétablit automatiquement sa connexion à PostgreSQL sans nécessiter le redémarrage du conteneur web.
+L'application doit retrouver sa connexion à PostgreSQL sans nécessiter le redémarrage du conteneur web.
 
-### 8.8. Vérification de la sécurité du conteneur
+Ce test local prépare le scénario T6 sur Kubernetes.
 
-Vérifier que l'application est exécutée avec un utilisateur non-root :
+### 8.9. Vérification de la sécurité
+
+Vérifier que le conteneur web s'exécute avec un utilisateur non-root :
 
 ```bash
 docker compose exec web id
@@ -406,50 +604,68 @@ docker compose exec web id
 
 Résultat attendu : UID 1000 et GID 1000.
 
-Vérifier l'historique de construction de l'image :
+Vérifier l'historique des images :
 
 ```bash
+docker history --no-trunc taskboard-web:1.0.0
 docker history --no-trunc taskboard-web:1.1.0
 ```
 
-Vérifier que le fichier `.env` est ignoré par Git :
+Aucun véritable mot de passe ne doit apparaître dans ces historiques.
+
+Vérifier que le fichier .env est ignoré par Git :
 
 ```bash
 git check-ignore -v .env
 git ls-files -- .env
+git log --all -- .env
 ```
 
-La dernière commande ne doit afficher aucun résultat.
+Les deux dernières commandes ne doivent afficher aucun résultat si le fichier .env n'a jamais été versionné.
 
-### 8.9. Arrêt de l'environnement local
+Une vérification du contenu et de l'historique complet du dépôt reste également nécessaire pour le scénario T8.
 
-Pour arrêter et supprimer les conteneurs tout en conservant les données :
+### 8.10. Arrêt de l'environnement local
+
+Arrêter et supprimer les conteneurs tout en conservant les données :
 
 ```bash
 docker compose down
 ```
 
-Pour supprimer également le volume et les données PostgreSQL :
+Supprimer également les volumes et les données PostgreSQL :
 
 ```bash
 docker compose down -v
 ```
 
-**Attention : cette dernière commande entraîne la perte définitive des données locales.**
+**Attention : cette dernière commande entraîne la suppression définitive des données PostgreSQL locales. Elle ne doit pas être utilisée pendant les tests de persistance.**
 
 ## 9. Bonus réalisés
 
 ### 9.1. Affichage du nom du Pod (APP-6)
 
-Le nom de l'instance est récupéré à partir de la variable d'environnement `HOSTNAME`.
+Le nom de l'instance est récupéré à partir de la variable d'environnement HOSTNAME.
 
 Il est affiché dans le pied de page de l'application.
 
-Cette fonctionnalité permet d'identifier le Pod ayant servi la page et d'observer la répartition des requêtes entre les différentes répliques Kubernetes.
+Cette fonctionnalité permet d'identifier le Pod ayant servi la page d'accueil et d'observer la répartition des requêtes entre les différentes répliques Kubernetes.
+
+Le nom du Pod peut être explicitement injecté dans le Deployment web via la Downward API :
+
+```yaml
+env:
+  - name: HOSTNAME
+    valueFrom:
+      fieldRef:
+        fieldPath: metadata.name
+```
+
+La fonctionnalité est implémentée dans l'application et devra être validée sur Kubernetes.
 
 ### 9.2. Analyse des vulnérabilités avec Trivy (DOC-7)
 
-Une analyse de sécurité de l'image Docker a été effectuée à l'aide de Trivy, dans sa version 0.77.0.
+Une analyse de vulnérabilités de l'image Docker a été réalisée avec Trivy 0.77.0.
 
 Commande utilisée sous Windows avec Git Bash :
 
@@ -461,7 +677,7 @@ MSYS_NO_PATHCONV=1 docker run --rm \
   --scanners vuln taskboard-web:1.0.0
 ```
 
-### Résultats du premier scan
+#### Résultats du premier scan
 
 Le premier scan, réalisé le 3 décembre 2026, a identifié 52 vulnérabilités :
 
@@ -469,16 +685,16 @@ Le premier scan, réalisé le 3 décembre 2026, a identifié 52 vulnérabilités
 - 24 vulnérabilités dans les bibliothèques internes de npm.
 - Aucune vulnérabilité détectée dans les dépendances propres à TaskBoard.
 
-### Optimisation de l'image Docker
+#### Optimisation de l'image
 
-Afin de réduire la surface d'attaque de l'application, deux modifications ont été apportées au Dockerfile :
+Deux modifications ont été apportées au Dockerfile afin de réduire la surface d'attaque :
 
-- Mise à jour des paquets système Alpine avec `apk upgrade --no-cache`.
-- Suppression des gestionnaires de paquets npm et Yarn dans l'image finale, ceux-ci n'étant pas nécessaires à l'exécution de l'application.
+- Mise à jour des paquets système Alpine avec apk upgrade --no-cache.
+- Suppression des gestionnaires de paquets npm et Yarn de l'environnement final, car ils ne sont pas nécessaires à l'exécution de l'application.
 
 L'image a ensuite été reconstruite et analysée une deuxième fois.
 
-### Comparaison des résultats
+#### Comparaison des résultats
 
 | Gravité | Avant optimisation | Après optimisation |
 |---|---:|---:|
@@ -488,12 +704,158 @@ L'image a ensuite été reconstruite et analysée une deuxième fois.
 | LOW | 10 | 0 |
 | **Total** | **52** | **0** |
 
-Les modifications apportées ont permis une réduction de 100 % des vulnérabilités initialement détectées.
+Les modifications apportées ont permis une réduction de 100 % du nombre de vulnérabilités détectées lors de ces analyses.
 
-L'absence de vulnérabilités détectées ne garantit cependant pas l'absence de tout risque de sécurité. Des analyses régulières restent nécessaires afin d'identifier les nouvelles vulnérabilités.
+L'absence de vulnérabilités détectées à un instant donné ne garantit cependant pas l'absence de tout risque de sécurité.
 
-Les rapports d'analyse sont disponibles dans le dossier `docs/` :
+Des analyses régulières restent nécessaires afin d'identifier les nouvelles vulnérabilités.
 
-- `docs/trivy-scan-initial.txt`
-- `docs/trivy-scan-final.txt`
-- `docs/trivy-scan-v1.1.0.txt`
+Les rapports d'analyse sont conservés dans le dossier docs/ :
+
+- trivy-scan-initial.txt
+- trivy-scan-final.txt
+- trivy-scan-v1.1.0.txt
+
+## 10. Intégration Kubernetes
+
+Cette section sera complétée par les responsables de la base de données et du déploiement Kubernetes, après validation des manifestes.
+
+### 10.1. Configuration PostgreSQL attendue
+
+- Image : postgres:16-alpine.
+- StatefulSet : db.
+- Nombre de réplicas : 1.
+- Service : db, de type ClusterIP.
+- Port : 5432.
+- PVC : minimum 1 Gi.
+- Répertoire de données : /var/lib/postgresql/data.
+- ConfigMap d'initialisation : db-init.
+- ConfigMap de configuration : web-config.
+- Secret : db-credentials.
+
+PostgreSQL ne doit jamais être exposé à l'extérieur du cluster.
+
+### 10.2. Configuration web attendue
+
+- Deployment : web.
+- Nom du conteneur : web.
+- Nombre de réplicas : minimum 2.
+- Image initiale : askwenda08/taskboard-web:1.0.0.
+- Port du conteneur : 3000.
+- Service : web.
+- NodePort conseillé : 30080.
+- Liveness probe : /healthz.
+- Readiness probe : /readyz.
+- UID et GID de l'utilisateur : 1000.
+
+Les requests et limits de CPU et de mémoire doivent être définies pour chaque conteneur, y compris PostgreSQL.
+
+### 10.3. Sécurité Kubernetes (SEC-1 et SEC-2)
+
+Le véritable Secret ne doit pas être versionné.
+
+Un modèle sans véritable mot de passe doit être fourni dans :
+
+```text
+k8s/11-secret.example.yaml
+```
+
+La procédure de création du Secret db-credentials sera documentée lors de l'intégration.
+
+Le modèle de Secret ne doit pas écraser le véritable Secret lors du déploiement.
+
+Le conteneur web doit posséder un securityContext comprenant au minimum :
+
+```yaml
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  allowPrivilegeEscalation: false
+```
+
+### 10.4. Déploiement collectif
+
+La procédure définitive devra permettre de déployer l'ensemble des ressources en une seule commande après les prérequis documentés :
+
+```bash
+kubectl apply -f k8s/
+```
+
+Ou, si Kustomize est utilisé :
+
+```bash
+kubectl apply -k k8s/
+```
+
+La méthode retenue devra exclure le modèle de Secret des ressources réellement appliquées et garantir un déploiement reproductible depuis un cluster vierge.
+
+### 10.5. Test T9 : Rolling Update et rollback
+
+Sous réserve que le conteneur du Deployment soit nommé web comme prévu, la mise à jour est réalisée avec :
+
+```bash
+kubectl set image deployment/web \
+  web=askwenda08/taskboard-web:1.1.0 \
+  -n taskboard
+```
+
+Suivre la progression de la mise à jour :
+
+```bash
+kubectl rollout status deployment/web -n taskboard
+```
+
+Observer les Pods :
+
+```bash
+kubectl get pods -n taskboard -w
+```
+
+Revenir à la version précédente :
+
+```bash
+kubectl rollout undo deployment/web -n taskboard
+```
+
+Le résultat attendu est une mise à jour progressive sans interruption du service, sans perte des tâches et avec possibilité de retour arrière.
+
+Ce scénario devra être validé sur le cluster Kubernetes.
+
+## 11. Scénarios de validation du projet
+
+Les neuf scénarios imposés par le cahier des charges devront être réalisés sur Kubernetes.
+
+| Test | Scénario | Résultat attendu |
+|---|---|---|
+| T1 | Déploiement complet | Tous les Pods Running et Ready en moins de 2 minutes |
+| T2 | Accès externe | Application accessible dans le navigateur |
+| T3 | Écriture et lecture | Conservation des trois tâches après rafraîchissement |
+| T4 | Persistance | Recréation de db-0 sans perte des données |
+| T5 | Auto-réparation | Remplacement d'un Pod web sans interruption |
+| T6 | Readiness | Pods web non prêts pendant la panne PostgreSQL, sans redémarrage en boucle |
+| T7 | Isolation | Service db de type ClusterIP, sans NodePort |
+| T8 | Secrets | Aucun véritable mot de passe dans Git ni dans les images |
+| T9 | Rolling Update | Mise à jour progressive et rollback possible |
+
+Les commandes détaillées, les résultats effectivement observés et la procédure de nettoyage du cluster seront complétés lors de la validation collective.
+
+## 12. Répartition du travail
+
+| Membre | Responsabilités |
+|---|---|
+| Personne 1 | Application web, API REST, Dockerfile, Docker Compose, versionnement des images, bonus APP-6 et DOC-7 |
+| Personne 2 | PostgreSQL, StatefulSet, PVC, ConfigMap, Secret, initialisation SQL, bonus DB-7 et SEC-3 |
+| Personne 3 | Deployment web, Services, sondes, ressources, déploiement Kubernetes, tests T1 à T9, bonus K8S-8 et K8S-9 |
+| Équipe | Intégration, documentation, rapport PDF et soutenance |
+
+## 13. Documentation officielle
+
+- Docker : https://docs.docker.com/
+- Docker multi-stage builds : https://docs.docker.com/build/building/multi-stage/
+- PostgreSQL Docker : https://hub.docker.com/_/postgres
+- Node.js : https://nodejs.org/
+- Express : https://expressjs.com/
+- Kubernetes : https://kubernetes.io/docs/
+- Minikube : https://minikube.sigs.k8s.io/docs/
+- Trivy : https://trivy.dev/
