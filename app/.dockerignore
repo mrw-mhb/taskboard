@@ -1,0 +1,21 @@
+# Dépendances locales
+node_modules
+.npm
+npm-debug.log*
+coverage
+
+# Git
+.git
+.gitignore
+
+# Variables d'environnement et secrets
+.env
+.env.*
+*.pem
+*.key
+*secret*.yaml
+*secret*.yml
+
+# Fichiers système
+.DS_Store
+Thumbs.db

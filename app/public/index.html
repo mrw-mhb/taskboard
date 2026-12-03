@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>TaskBoard</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/app.js" defer></script>
+</head>
+
+<body>
+    <main class="container">
+
+        <header>
+            <h1>TaskBoard</h1>
+            <span class="version-badge">Version 1.1.0</span>
+            <p>Organisez vos tâches en toute simplicité.</p>
+        </header>
+
+        <section class="stats">
+            <div class="stat">
+                <span>Total</span>
+                <strong id="total">0</strong>
+            </div>
+
+            <div class="stat">
+                <span>À faire</span>
+                <strong id="pending">0</strong>
+            </div>
+
+            <div class="stat">
+                <span>Terminées</span>
+                <strong id="completed">0</strong>
+            </div>
+        </section>
+
+        <form id="task-form">
+            <input
+                type="text"
+                id="task-input"
+                placeholder="Nouvelle tâche..."
+                aria-label="Titre de la tâche"
+                maxlength="255"
+                required
+            >
+
+            <button type="submit">Ajouter</button>
+        </form>
+
+        <p id="error-message" role="alert"></p>
+
+        <section>
+            <h2>Mes tâches</h2>
+            <ul id="task-list"></ul>
+        </section>
+
+        <footer>
+            Instance : <span id="pod-name">__POD_NAME__</span>
+        </footer>
+
+    </main>
+</body>
+</html>
