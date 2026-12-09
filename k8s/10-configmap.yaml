@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: taskboard
+  labels:
+    app: taskboard
+data:
+  APP_PORT: "3000"
+  DB_HOST: "db"
+  DB_PORT: "5432"
+  DB_NAME: "taskboard"
+  DB_USER: "taskboard_user"
