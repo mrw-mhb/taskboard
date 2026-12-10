@@ -1,0 +1,96 @@
+# StatefulSet PostgreSQL (1 réplica) garantissant une identité réseau stable (db-0)
+# et un stockage persistant dédié via volumeClaimTemplates (exigences DB-1, DB-2, DB-4)
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: db
+spec:
+  serviceName: "db"
+  replicas: 1
+  selector:
+    matchLabels:
+      app: taskboard
+      tier: db
+  template:
+    metadata:
+      labels:
+        app: taskboard
+        tier: db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine # Version précise figée (sans tag latest)
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5432
+              name: postgres
+          # Injection des paramètres depuis la ConfigMap et du mot de passe depuis le Secret (DB-3)
+          env:
+            - name: POSTGRES_DB
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: DB_NAME
+            - name: POSTGRES_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: DB_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: DB_PASSWORD
+            # Sous-répertoire dédié pour éviter les conflits avec lost+found sur le volume monté
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          # Quotas de ressources garantissant la stabilité du cluster (exigence K8S-5)
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          # Sondes de santé vérifiant que PostgreSQL accepte les connexions (bonus DB-7)
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: db-data
+              mountPath: /var/lib/postgresql/data
+            - name: db-init-script
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: db-init-script
+          configMap:
+            name: db-init
+  # Création automatique du PersistentVolumeClaim de 1 Gi lié au Pod db-0
+  volumeClaimTemplates:
+    - metadata:
+        name: db-data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi

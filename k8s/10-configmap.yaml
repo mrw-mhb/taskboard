@@ -1,0 +1,14 @@
+# ConfigMap contenant les paramètres non sensibles partagés entre l'application web et PostgreSQL
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: taskboard
+  labels:
+    app: taskboard
+data:
+  APP_PORT: "3000"
+  DB_HOST: "db" # Correspond au nom DNS interne du Service ClusterIP PostgreSQL
+  DB_PORT: "5432"
+  DB_NAME: "taskboard"
+  DB_USER: "taskboard_user"
