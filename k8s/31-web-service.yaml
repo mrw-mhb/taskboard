@@ -1,0 +1,18 @@
+# Service "web" : expose l'application hors du cluster (K8S-6)
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+spec:
+  type: NodePort
+  selector:              #envoie le trafic aux Pods web
+    app: taskboard
+    tier: web
+  ports:
+    - port: 80           #port du Service dans le cluster
+      targetPort: 3000   #port de l'appli dans le conteneur
+      nodePort: 30080    #port ouvert sur le nœud

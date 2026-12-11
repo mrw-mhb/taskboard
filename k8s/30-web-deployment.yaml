@@ -1,0 +1,68 @@
+# Deployment "web" : application TaskBoard (Node.js), sans état
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+spec:
+  replicas: 2                      # K8S-2 : au moins 2 réplicas
+  selector:
+    matchLabels:
+      app: taskboard
+      tier: web
+  strategy:
+    type: RollingUpdate            # T9 : mise à jour progressive
+    rollingUpdate:
+      maxUnavailable: 0            # jamais moins de 2 Pods prêts
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app: taskboard
+        tier: web
+    spec:
+      containers:
+        - name: web                # nom utilisé par kubectl set image (T9)
+          image: askwenda08/taskboard-web:1.0.0
+          ports:
+            - containerPort: 3000
+          # K8S-3 : configuration depuis la ConfigMap et le Secret
+          envFrom:
+            - configMapRef:
+                name: web-config   # APP_PORT, DB_HOST=db, DB_PORT, DB_NAME, DB_USER
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: db-credentials
+                  key: DB_PASSWORD
+          # K8S-4 : sondes de santé
+          livenessProbe:           # le processus tourne (sans la base)
+            httpGet:
+              path: /healthz
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:          # la base répond, sinon le Pod sort du Service
+            httpGet:
+              path: /readyz
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          # K8S-5 : ressources
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          # SEC-2 : pas de root, pas d'élévation de privilèges
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
