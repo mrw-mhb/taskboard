@@ -160,3 +160,7 @@ vite.config.ts.timestamp-*
 # Fichiers système
 .DS_Store
 Thumbs.db
+
+#sécurisation du gitignore
+k8s/11-secret.yaml
+!k8s/11-secret.example.yaml

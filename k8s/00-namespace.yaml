@@ -1,0 +1,7 @@
+# Namespace dédié permettant d'isoler toutes les ressources du projet TaskBoard
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskboard
+  labels:
+    app: taskboard
