@@ -146,16 +146,14 @@ taskboard/
 │   └── .dockerignore
 ├── db/
 │   └── init.sql
-├── k8s/
+├── ├── k8s/
 │   ├── 00-namespace.yaml
 │   ├── 10-configmap.yaml
 │   ├── 11-secret.example.yaml
 │   ├── 12-db-init-configmap.yaml
 │   ├── 20-db-statefulset.yaml
 │   ├── 21-db-service.yaml
-│   ├── 30-web-deployment.yaml
-│   ├── 31-web-service.yaml
-│   └── 40-ingress.yaml
+│   ├── 22-db-networkpolicy.yaml
 ├── docs/
 │   ├── architecture.png
 │   ├── trivy-scan-initial.txt
@@ -716,6 +714,29 @@ Les rapports d'analyse sont conservés dans le dossier docs/ :
 - trivy-scan-final.txt
 - trivy-scan-v1.1.0.txt
 
+### 9.3. Sondes de santé sur PostgreSQL (DB-7)
+
+Le StatefulSet `db` intègre une `readinessProbe` et une `livenessProbe` exécutant :
+
+```bash
+pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"
+```
+
+Kubernetes vérifie ainsi que le moteur PostgreSQL accepte effectivement les connexions avant de marquer le Pod `db-0` comme prêt.
+
+### 9.4. Isolation réseau par NetworkPolicy (SEC-3)
+
+Le manifeste `k8s/22-db-networkpolicy.yaml` applique une `NetworkPolicy` sur les Pods portant les labels `app: taskboard` et `tier: db`.
+
+Règle appliquée :
+- Autorise uniquement les flux TCP entrants sur le port `5432` provenant des Pods portant les labels `app: taskboard` et `tier: web`.
+- Bloque par défaut tout autre trafic entrant vers la base de données.
+
+L'application effective de cette règle nécessite le démarrage du cluster Minikube avec le plugin réseau Calico :
+
+```bash
+minikube start --cni=calico
+```
 ## 10. Intégration Kubernetes
 
 Cette section sera complétée par les responsables de la base de données et du déploiement Kubernetes, après validation des manifestes.
@@ -734,6 +755,24 @@ Cette section sera complétée par les responsables de la base de données et du
 - Secret : db-credentials.
 
 PostgreSQL ne doit jamais être exposé à l'extérieur du cluster.
+
+Détails d'implémentation de la couche base de données :
+- Le StatefulSet `db` génère automatiquement le PVC `db-data-db-0` (`1 Gi`, `ReadWriteOnce`) via `volumeClaimTemplates`.
+- La variable `PGDATA` est fixée à `/var/lib/postgresql/data/pgdata` afin d'éviter tout conflit d'initialisation avec le répertoire système `lost+found`.
+- La ConfigMap `db-init` est montée en lecture seule dans `/docker-entrypoint-initdb.d` pour exécuter le script SQL d'initialisation au premier démarrage.
+- Des quotas de ressources sont définis (`requests` : 100m CPU, 128 Mi mémoire ; `limits` : 500m CPU, 512 Mi mémoire).
+
+Vérifier les ressources PostgreSQL déployées :
+
+```bash
+kubectl get statefulset,pod,pvc,svc,networkpolicy -n taskboard
+```
+
+Vérifier l'initialisation de la table `tasks` et des trois tâches d'exemple :
+
+```bash
+kubectl exec -it db-0 -n taskboard -- psql -U taskboard_user -d taskboard -c "SELECT * FROM tasks;"
+```
 
 ### 10.2. Configuration web attendue
 
@@ -761,6 +800,17 @@ k8s/11-secret.example.yaml
 ```
 
 La procédure de création du Secret db-credentials sera documentée lors de l'intégration.
+
+Créer le namespace et le Secret `db-credentials` avant le déploiement des manifestes :
+
+```bash
+kubectl apply -f k8s/00-namespace.yaml
+kubectl create secret generic db-credentials \
+  --namespace=taskboard \
+  --from-literal=DB_PASSWORD='VotreMotDePasseSecurise'
+```
+
+Remplacer `VotreMotDePasseSecurise` par le mot de passe choisi pour l'environnement.
 
 Le modèle de Secret ne doit pas écraser le véritable Secret lors du déploiement.
 
