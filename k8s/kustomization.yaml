@@ -11,3 +11,4 @@ resources:
   - 22-db-networkpolicy.yaml
   - 30-web-deployment.yaml
   - 31-web-service.yaml
+  - 40-ingress.yaml
