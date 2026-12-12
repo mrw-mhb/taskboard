@@ -1,0 +1,23 @@
+#Bonus K8S-8 : accès à l'appli par un nom d'hôte (taskboard.local)
+#Nécessite : minikube addons enable ingress
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: taskboard
+  labels:
+    app: taskboard
+    tier: web
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: taskboard.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web      #envoie vers le service web
+                port:
+                  number: 80
