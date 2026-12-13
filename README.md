@@ -664,7 +664,7 @@ env:
         fieldPath: metadata.name
 ```
 
-La fonctionnalité est implémentée dans l'application et devra être validée sur Kubernetes.
+La fonctionnalité est implémentée dans l'application et a été validée sur Kubernetes : le nom du Pod (ex. web-766cd5c895-nc5rj) s'affiche en bas de la page.
 
 ### 9.2. Analyse des vulnérabilités avec Trivy (DOC-7)
 
@@ -934,21 +934,71 @@ Faire Ctrl+C pour arrêter la charge.
 
 ## 11. Scénarios de validation du projet
 
-Les neuf scénarios imposés par le cahier des charges devront être réalisés sur Kubernetes.
+Les neuf scénarios imposés par le cahier des charges ont été réalisés et validés sur Minikube.
 
-| Test | Scénario | Résultat attendu |
-|---|---|---|
-| T1 | Déploiement complet | Tous les Pods Running et Ready en moins de 2 minutes |
-| T2 | Accès externe | Application accessible dans le navigateur |
-| T3 | Écriture et lecture | Conservation des trois tâches après rafraîchissement |
-| T4 | Persistance | Recréation de db-0 sans perte des données |
-| T5 | Auto-réparation | Remplacement d'un Pod web sans interruption |
-| T6 | Readiness | Pods web non prêts pendant la panne PostgreSQL, sans redémarrage en boucle |
-| T7 | Isolation | Service db de type ClusterIP, sans NodePort |
-| T8 | Secrets | Aucun véritable mot de passe dans Git ni dans les images |
-| T9 | Rolling Update | Mise à jour progressive et rollback possible |
+### 11.1. Commandes des tests
 
-Les commandes détaillées, les résultats effectivement observés et la procédure de nettoyage du cluster seront complétés lors de la validation collective.
+**T1 – Déploiement complet** (cluster vierge) :
+
+```bash
+kubectl apply -f k8s/00-namespace.yaml
+kubectl create secret generic db-credentials -n taskboard --from-literal=DB_PASSWORD='VotreMotDePasseSecurise'
+kubectl apply -k k8s/
+kubectl get pods -n taskboard -w
+```
+
+**T2 – Accès externe** : `minikube service web -n taskboard` (voir 10.6).
+
+**T3 – Écriture et lecture** : ajouter 3 tâches, puis recharger la page (Ctrl+R).
+
+**T4 – Persistance** :
+
+```bash
+kubectl delete pod db-0 -n taskboard
+kubectl get pods -n taskboard -w
+```
+
+Recharger la page : les tâches sont toujours là.
+
+**T5 – Auto-réparation** :
+
+```bash
+kubectl get pods -n taskboard -l tier=web
+kubectl delete pod <nom-d-un-pod-web> -n taskboard
+kubectl get pods -n taskboard -w
+```
+
+**T6 – Readiness** :
+
+```bash
+kubectl scale statefulset db --replicas=0 -n taskboard
+kubectl get pods -n taskboard -w
+kubectl scale statefulset db --replicas=1 -n taskboard
+```
+
+Les Pods web passent à 0/1 sans redémarrer (RESTARTS reste à 0), puis reviennent à 1/1.
+
+**T7 – Isolation** : `kubectl get svc -n taskboard` montre que `db` est en ClusterIP, sans NodePort.
+
+**T8 – Secrets** (PowerShell) :
+
+```bash
+git grep -i password
+git log --all -S "VotreMotDePasseSecurise"
+docker history --no-trunc askwenda08/taskboard-web:1.0.0 | Select-String PASSWORD
+```
+
+**T9 – Rolling Update** : voir 10.5.
+
+### 11.2. Nettoyage
+
+```bash
+kubectl delete namespace taskboard
+minikube stop
+```
+
+Pour supprimer complètement le cluster : `minikube delete`.
+
 
 ## 12. Répartition du travail
 
