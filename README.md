@@ -230,6 +230,26 @@ docker version
 
 La version mineure de kubectl doit être compatible avec celle du cluster Kubernetes, conformément aux consignes du sujet.
 
+
+### 4.3. Démarrage rapide sur Kubernetes
+
+Sur un cluster vierge, depuis la racine du dépôt (Docker Desktop lancé) :
+
+```bash
+minikube start --cni=calico
+minikube addons enable ingress
+minikube addons enable metrics-server
+kubectl apply -f k8s/00-namespace.yaml
+kubectl create secret generic db-credentials -n taskboard --from-literal=DB_PASSWORD=VotreMotDePasseSecurise
+kubectl apply -k k8s/
+kubectl get pods -n taskboard -w
+minikube service web -n taskboard
+```
+
+Le détail de chaque étape est donné dans la section 10.
+
+
+
 ## 5. Configuration de l'application (APP-3)
 
 Toute la configuration de l'application est externalisée à l'aide des six variables d'environnement imposées dans le cahier des charges.
