@@ -67,7 +67,7 @@ L'architecture cible respecte les conventions de nommage définies dans le sujet
 | Secret | db-credentials | Mot de passe PostgreSQL |
 | ConfigMap SQL | db-init | Initialisation de la base |
 | Stockage persistant | db-data | PVC d'au moins 1 Gi |
-| Ingress (bonus) | À configurer | taskboard.local |
+| Ingress (bonus) | web | taskboard.local |
 
 Le nom effectif du PVC peut être généré automatiquement par le StatefulSet à partir de son volumeClaimTemplate.
 
@@ -146,7 +146,7 @@ taskboard/
 │   └── .dockerignore
 ├── db/
 │   └── init.sql
-├── ├── k8s/
+├── k8s/
 │   ├── 00-namespace.yaml
 │   ├── 10-configmap.yaml
 │   ├── 11-secret.example.yaml
@@ -154,6 +154,11 @@ taskboard/
 │   ├── 20-db-statefulset.yaml
 │   ├── 21-db-service.yaml
 │   ├── 22-db-networkpolicy.yaml
+│   ├── 30-web-deployment.yaml
+│   ├── 31-web-service.yaml
+│   ├── 32-web-hpa.yaml
+│   ├── 40-ingress.yaml
+│   └── kustomization.yaml
 ├── docs/
 │   ├── architecture.png
 │   ├── trivy-scan-initial.txt
@@ -196,9 +201,9 @@ Ils ne sont pas nécessaires sur la machine hôte pour exécuter l'application a
 | Image Docker Node.js | node:24-alpine |
 | Image Docker PostgreSQL | postgres:16-alpine |
 | Trivy | 0.77.0 |
-| Minikube | À compléter après intégration |
-| kubectl | À compléter après intégration |
-| Kubernetes | À compléter après intégration |
+| Minikube | v1.39.0 (driver docker) |
+| kubectl | v1.36.1 |
+| Kubernetes | v1.37.0 |
 
 Les versions installées peuvent être vérifiées avec :
 
@@ -659,7 +664,7 @@ env:
         fieldPath: metadata.name
 ```
 
-La fonctionnalité est implémentée dans l'application et devra être validée sur Kubernetes.
+La fonctionnalité est implémentée dans l'application et a été validée sur Kubernetes : le nom du Pod (ex. web-766cd5c895-nc5rj) s'affiche en bas de la page.
 
 ### 9.2. Analyse des vulnérabilités avec Trivy (DOC-7)
 
@@ -739,7 +744,6 @@ minikube start --cni=calico
 ```
 ## 10. Intégration Kubernetes
 
-Cette section sera complétée par les responsables de la base de données et du déploiement Kubernetes, après validation des manifestes.
 
 ### 10.1. Configuration PostgreSQL attendue
 
@@ -799,7 +803,6 @@ Un modèle sans véritable mot de passe doit être fourni dans :
 k8s/11-secret.example.yaml
 ```
 
-La procédure de création du Secret db-credentials sera documentée lors de l'intégration.
 
 Créer le namespace et le Secret `db-credentials` avant le déploiement des manifestes :
 
@@ -826,19 +829,19 @@ securityContext:
 
 ### 10.4. Déploiement collectif
 
-La procédure définitive devra permettre de déployer l'ensemble des ressources en une seule commande après les prérequis documentés :
-
-```bash
-kubectl apply -f k8s/
-```
-
-Ou, si Kustomize est utilisé :
+Après la création du namespace et du Secret (10.3), tout le projet se déploie en une seule commande :
 
 ```bash
 kubectl apply -k k8s/
 ```
 
-La méthode retenue devra exclure le modèle de Secret des ressources réellement appliquées et garantir un déploiement reproductible depuis un cluster vierge.
+Le fichier `k8s/kustomization.yaml` liste les manifestes à appliquer. Le modèle `11-secret.example.yaml` n'y figure pas, donc il n'écrase jamais le vrai Secret.
+
+Vérifier que tous les Pods sont Running et Ready :
+
+```bash
+kubectl get pods -n taskboard -w
+```
 
 ### 10.5. Test T9 : Rolling Update et rollback
 
@@ -870,25 +873,132 @@ kubectl rollout undo deployment/web -n taskboard
 
 Le résultat attendu est une mise à jour progressive sans interruption du service, sans perte des tâches et avec possibilité de retour arrière.
 
-Ce scénario devra être validé sur le cluster Kubernetes.
+
+### 10.6. Accès à l'application
+
+```bash
+minikube service web -n taskboard
+```
+
+Sous Windows (driver docker), le port 30080 n'est pas joignable directement. Cette commande ouvre un tunnel vers `127.0.0.1:<port>` et lance le navigateur. Il faut laisser le terminal ouvert.
+
+### 10.7. Bonus Ingress (K8S-8)
+
+Activer l'addon avant le déploiement :
+
+```bash
+minikube addons enable ingress
+```
+
+Ajouter cette ligne au fichier `C:\Windows\System32\drivers\etc\hosts` (ouvert en administrateur) :
+
+```text
+127.0.0.1 taskboard.local
+```
+
+Dans un autre terminal, laisser tourner :
+
+```bash
+minikube tunnel
+```
+
+L'application est alors accessible sur http://taskboard.local.
+
+Sans modifier le fichier hosts : `curl.exe -H "Host: taskboard.local" http://127.0.0.1`
+
+### 10.8. Bonus HPA (K8S-9)
+
+Activer l'addon avant le déploiement :
+
+```bash
+minikube addons enable metrics-server
+```
+
+Le HPA garde entre 2 et 5 Pods web, avec une cible de 50 % de CPU.
+
+Générer de la charge :
+
+```bash
+kubectl run charge -n taskboard --rm -it --image=busybox:1.36 --restart=Never -- /bin/sh -c "while true; do wget -q -O- http://web/ > /dev/null; done"
+```
+
+Dans un autre terminal, suivre le HPA :
+
+```bash
+kubectl get hpa -n taskboard -w
+```
+
+Faire Ctrl+C pour arrêter la charge.
+
+
 
 ## 11. Scénarios de validation du projet
 
-Les neuf scénarios imposés par le cahier des charges devront être réalisés sur Kubernetes.
+Les neuf scénarios imposés par le cahier des charges ont été réalisés et validés sur Minikube.
 
-| Test | Scénario | Résultat attendu |
-|---|---|---|
-| T1 | Déploiement complet | Tous les Pods Running et Ready en moins de 2 minutes |
-| T2 | Accès externe | Application accessible dans le navigateur |
-| T3 | Écriture et lecture | Conservation des trois tâches après rafraîchissement |
-| T4 | Persistance | Recréation de db-0 sans perte des données |
-| T5 | Auto-réparation | Remplacement d'un Pod web sans interruption |
-| T6 | Readiness | Pods web non prêts pendant la panne PostgreSQL, sans redémarrage en boucle |
-| T7 | Isolation | Service db de type ClusterIP, sans NodePort |
-| T8 | Secrets | Aucun véritable mot de passe dans Git ni dans les images |
-| T9 | Rolling Update | Mise à jour progressive et rollback possible |
+### 11.1. Commandes des tests
 
-Les commandes détaillées, les résultats effectivement observés et la procédure de nettoyage du cluster seront complétés lors de la validation collective.
+**T1 – Déploiement complet** (cluster vierge) :
+
+```bash
+kubectl apply -f k8s/00-namespace.yaml
+kubectl create secret generic db-credentials -n taskboard --from-literal=DB_PASSWORD='VotreMotDePasseSecurise'
+kubectl apply -k k8s/
+kubectl get pods -n taskboard -w
+```
+
+**T2 – Accès externe** : `minikube service web -n taskboard` (voir 10.6).
+
+**T3 – Écriture et lecture** : ajouter 3 tâches, puis recharger la page (Ctrl+R).
+
+**T4 – Persistance** :
+
+```bash
+kubectl delete pod db-0 -n taskboard
+kubectl get pods -n taskboard -w
+```
+
+Recharger la page : les tâches sont toujours là.
+
+**T5 – Auto-réparation** :
+
+```bash
+kubectl get pods -n taskboard -l tier=web
+kubectl delete pod <nom-d-un-pod-web> -n taskboard
+kubectl get pods -n taskboard -w
+```
+
+**T6 – Readiness** :
+
+```bash
+kubectl scale statefulset db --replicas=0 -n taskboard
+kubectl get pods -n taskboard -w
+kubectl scale statefulset db --replicas=1 -n taskboard
+```
+
+Les Pods web passent à 0/1 sans redémarrer (RESTARTS reste à 0), puis reviennent à 1/1.
+
+**T7 – Isolation** : `kubectl get svc -n taskboard` montre que `db` est en ClusterIP, sans NodePort.
+
+**T8 – Secrets** (PowerShell) :
+
+```bash
+git grep -i password
+git log --all -S "VotreMotDePasseSecurise"
+docker history --no-trunc askwenda08/taskboard-web:1.0.0 | Select-String PASSWORD
+```
+
+**T9 – Rolling Update** : voir 10.5.
+
+### 11.2. Nettoyage
+
+```bash
+kubectl delete namespace taskboard
+minikube stop
+```
+
+Pour supprimer complètement le cluster : `minikube delete`.
+
 
 ## 12. Répartition du travail
 
