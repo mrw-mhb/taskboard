@@ -67,7 +67,7 @@ L'architecture cible respecte les conventions de nommage définies dans le sujet
 | Secret | db-credentials | Mot de passe PostgreSQL |
 | ConfigMap SQL | db-init | Initialisation de la base |
 | Stockage persistant | db-data | PVC d'au moins 1 Gi |
-| Ingress (bonus) | À configurer | taskboard.local |
+| Ingress (bonus) | web | taskboard.local |
 
 Le nom effectif du PVC peut être généré automatiquement par le StatefulSet à partir de son volumeClaimTemplate.
 
@@ -146,7 +146,7 @@ taskboard/
 │   └── .dockerignore
 ├── db/
 │   └── init.sql
-├── ├── k8s/
+├── k8s/
 │   ├── 00-namespace.yaml
 │   ├── 10-configmap.yaml
 │   ├── 11-secret.example.yaml
@@ -154,6 +154,11 @@ taskboard/
 │   ├── 20-db-statefulset.yaml
 │   ├── 21-db-service.yaml
 │   ├── 22-db-networkpolicy.yaml
+│   ├── 30-web-deployment.yaml
+│   ├── 31-web-service.yaml
+│   ├── 32-web-hpa.yaml
+│   ├── 40-ingress.yaml
+│   └── kustomization.yaml
 ├── docs/
 │   ├── architecture.png
 │   ├── trivy-scan-initial.txt
@@ -196,9 +201,9 @@ Ils ne sont pas nécessaires sur la machine hôte pour exécuter l'application a
 | Image Docker Node.js | node:24-alpine |
 | Image Docker PostgreSQL | postgres:16-alpine |
 | Trivy | 0.77.0 |
-| Minikube | À compléter après intégration |
-| kubectl | À compléter après intégration |
-| Kubernetes | À compléter après intégration |
+| Minikube | v1.39.0 (driver docker) |
+| kubectl | v1.36.1 |
+| Kubernetes | v1.37.0 |
 
 Les versions installées peuvent être vérifiées avec :
 
@@ -739,7 +744,6 @@ minikube start --cni=calico
 ```
 ## 10. Intégration Kubernetes
 
-Cette section sera complétée par les responsables de la base de données et du déploiement Kubernetes, après validation des manifestes.
 
 ### 10.1. Configuration PostgreSQL attendue
 
@@ -799,7 +803,6 @@ Un modèle sans véritable mot de passe doit être fourni dans :
 k8s/11-secret.example.yaml
 ```
 
-La procédure de création du Secret db-credentials sera documentée lors de l'intégration.
 
 Créer le namespace et le Secret `db-credentials` avant le déploiement des manifestes :
 
@@ -826,19 +829,19 @@ securityContext:
 
 ### 10.4. Déploiement collectif
 
-La procédure définitive devra permettre de déployer l'ensemble des ressources en une seule commande après les prérequis documentés :
-
-```bash
-kubectl apply -f k8s/
-```
-
-Ou, si Kustomize est utilisé :
+Après la création du namespace et du Secret (10.3), tout le projet se déploie en une seule commande :
 
 ```bash
 kubectl apply -k k8s/
 ```
 
-La méthode retenue devra exclure le modèle de Secret des ressources réellement appliquées et garantir un déploiement reproductible depuis un cluster vierge.
+Le fichier `k8s/kustomization.yaml` liste les manifestes à appliquer. Le modèle `11-secret.example.yaml` n'y figure pas, donc il n'écrase jamais le vrai Secret.
+
+Vérifier que tous les Pods sont Running et Ready :
+
+```bash
+kubectl get pods -n taskboard -w
+```
 
 ### 10.5. Test T9 : Rolling Update et rollback
 
@@ -870,7 +873,64 @@ kubectl rollout undo deployment/web -n taskboard
 
 Le résultat attendu est une mise à jour progressive sans interruption du service, sans perte des tâches et avec possibilité de retour arrière.
 
-Ce scénario devra être validé sur le cluster Kubernetes.
+
+### 10.6. Accès à l'application
+
+```bash
+minikube service web -n taskboard
+```
+
+Sous Windows (driver docker), le port 30080 n'est pas joignable directement. Cette commande ouvre un tunnel vers `127.0.0.1:<port>` et lance le navigateur. Il faut laisser le terminal ouvert.
+
+### 10.7. Bonus Ingress (K8S-8)
+
+Activer l'addon avant le déploiement :
+
+```bash
+minikube addons enable ingress
+```
+
+Ajouter cette ligne au fichier `C:\Windows\System32\drivers\etc\hosts` (ouvert en administrateur) :
+
+```text
+127.0.0.1 taskboard.local
+```
+
+Dans un autre terminal, laisser tourner :
+
+```bash
+minikube tunnel
+```
+
+L'application est alors accessible sur http://taskboard.local.
+
+Sans modifier le fichier hosts : `curl.exe -H "Host: taskboard.local" http://127.0.0.1`
+
+### 10.8. Bonus HPA (K8S-9)
+
+Activer l'addon avant le déploiement :
+
+```bash
+minikube addons enable metrics-server
+```
+
+Le HPA garde entre 2 et 5 Pods web, avec une cible de 50 % de CPU.
+
+Générer de la charge :
+
+```bash
+kubectl run charge -n taskboard --rm -it --image=busybox:1.36 --restart=Never -- /bin/sh -c "while true; do wget -q -O- http://web/ > /dev/null; done"
+```
+
+Dans un autre terminal, suivre le HPA :
+
+```bash
+kubectl get hpa -n taskboard -w
+```
+
+Faire Ctrl+C pour arrêter la charge.
+
+
 
 ## 11. Scénarios de validation du projet
 
