@@ -98,8 +98,10 @@ Les selectors des Services, des contrôleurs et de la NetworkPolicy doivent corr
 ```mermaid
 flowchart TD
     U["Navigateur"]
+    IN["Ingress web - taskboard.local (bonus)"]
     S["Service web - NodePort 30080"]
     W["Deployment web - 2 réplicas"]
+    H["HPA web - 2 à 5 Pods (bonus)"]
     P1["Pod web 1"]
     P2["Pod web 2"]
     DB["Service db - ClusterIP 5432"]
@@ -111,6 +113,9 @@ flowchart TD
     I["ConfigMap db-init"]
 
     U --> S
+    U --> IN
+    IN --> S
+    H -.-> W
     W -.-> P1
     W -.-> P2
     S --> P1
