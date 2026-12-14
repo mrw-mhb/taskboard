@@ -1029,9 +1029,9 @@ Pour supprimer complètement le cluster : `minikube delete`.
 
 | Membre | Responsabilités |
 |---|---|
-| Personne 1 | Application web, API REST, Dockerfile, Docker Compose, versionnement des images, bonus APP-6 et DOC-7 |
-| Personne 2 | PostgreSQL, StatefulSet, PVC, ConfigMap, Secret, initialisation SQL, bonus DB-7 et SEC-3 |
-| Personne 3 | Deployment web, Services, sondes, ressources, déploiement Kubernetes, tests T1 à T9, bonus K8S-8 et K8S-9 |
+| Anne-Sophie | Application web, API REST, Dockerfile, Docker Compose, versionnement des images, bonus APP-6 et DOC-7 |
+| Soumeya | PostgreSQL, StatefulSet, PVC, ConfigMap, Secret, initialisation SQL, bonus DB-7 et SEC-3 |
+| Marwa | Deployment web, Services, sondes, ressources, déploiement Kubernetes, tests T1 à T9, bonus K8S-8 et K8S-9 |
 | Équipe | Intégration, documentation, rapport PDF et soutenance |
 
 ## 13. Documentation officielle
